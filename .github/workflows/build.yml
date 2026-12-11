@@ -1,0 +1,74 @@
+name: Build SpliceKit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+          uname -m
+
+      - name: Build SpliceKit
+        run: |
+          set -o pipefail
+
+          xcodebuild \
+            -project Patcher/SpliceKit.xcodeproj \
+            -scheme SpliceKit \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$PWD/DerivedData" \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee build.log
+
+      - name: Verify application
+        run: |
+          APP="DerivedData/Build/Products/Release/SpliceKit.app"
+
+          test -d "$APP"
+          test -x "$APP/Contents/Resources/mcp/splicekit-mcp"
+
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          du -sh "$APP"
+
+      - name: Package application
+        run: |
+          mkdir -p dist
+
+          ditto -c -k --sequesterRsrc --keepParent \
+            "DerivedData/Build/Products/Release/SpliceKit.app" \
+            "dist/SpliceKit.zip"
+
+      - name: Upload SpliceKit
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpliceKit-macOS
+          path: dist/SpliceKit.zip
+          compression-level: 0
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build-Log
+          path: build.log
